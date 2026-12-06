@@ -1,4 +1,4 @@
-/// RDSActivity v1.3 https://github.com/R100DX/RDSActivity ///
+/// RDSActivity v1.3.1 https://github.com/R100DX/RDSActivity ///
 
 (function () {
     'use strict';
@@ -6,43 +6,45 @@
     // ── Options ──────────────────────────────────────────────
     const SHOW_RDS_ICON    = true;   // RDS icon next to the stereo indicator
     const SHOW_STEREO_FILL = true;   // stereo fill on the signal chart
-    const USE_THEME_COLOR = true;    // match chart colors to the webserver theme
-                                     // actual value is read from localStorage (can be toggled in Settings panel)
-									 
+    const USE_THEME_COLOR  = true;   // default for "Sync Chart Colors" (the Settings toggle overrides it)
+
     const BUFFER_SIZE = 1;           // Number of samples used to average the signal value on the chart.
                                      // 1 = raw (no averaging), higher values produce a smoother line.
                                      // null = disabled (use default averaging from main.js).
 
-    const FIX_MAX_POINTS = true;     // Fix the dataset size limit to match the chart's actual frameRate.
-                                     // Prevents flickering on the left edge of the signal chart.
-                                     // true  = auto-calculate from chart config (recommended).
-                                     // false = keep the original hardcoded limit of 400.
+    const FIX_MAX_POINTS = true;     // Keep more points than main.js's hardcoded 400 so the left edge doesn't flicker.
+                                     // true  = limit based on chart duration and frameRate (extra margin).
+                                     // false = keep the original limit of 400.
     // ─────────────────────────────────────────────────────────
 
-    // Default colors (used when USE_THEME_COLOR = false)
     const COLOR_STEREO_FILL_DEFAULT = 'rgba(0, 130, 70, 0.35)';
     const COLOR_RDS_FILL_DEFAULT    = 'rgba(0, 210, 120, 0.30)';
 
-    // Get the current theme accent color (--color-main-bright)
-    // and generate RDS/stereo colors based on it
-    function getThemeColors() {
-        if (!isThemeColorEnabled()) {
-            return {
-                stereo: COLOR_STEREO_FILL_DEFAULT,
-                rds:    COLOR_RDS_FILL_DEFAULT,
-            };
+    const LABEL_STEREO = 'Signal Stereo';
+    const LABEL_RDS    = 'Signal RDS';
+    const STORAGE_KEY  = 'rdsActivity_useThemeColor';
+
+    const AVG_SIZE = BUFFER_SIZE === null ? null : Math.max(1, BUFFER_SIZE | 0);
+
+    function isThemeColorEnabled() {
+        try {
+            const stored = localStorage.getItem(STORAGE_KEY);
+            if (stored === null) return USE_THEME_COLOR;
+            return stored === 'true';
+        } catch (e) {
+            return USE_THEME_COLOR;
         }
+    }
+
+    function getThemeColors() {
+        const defaults = { stereo: COLOR_STEREO_FILL_DEFAULT, rds: COLOR_RDS_FILL_DEFAULT };
+        if (!isThemeColorEnabled()) return defaults;
+
         const raw = getComputedStyle(document.documentElement)
             .getPropertyValue('--color-main-bright').trim();
-        
-        // Parse rgb(r, g, b)
         const m = raw.match(/(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)/);
-        if (!m) {
-            return {
-                stereo: COLOR_STEREO_FILL_DEFAULT,
-                rds:    COLOR_RDS_FILL_DEFAULT,
-            };
-        }
+        if (!m) return defaults;
+
         const r = parseFloat(m[1]);
         const g = parseFloat(m[2]);
         const b = parseFloat(m[3]);
@@ -52,17 +54,9 @@
         };
     }
 
-    // Read USE_THEME_COLOR from localStorage
-    function isThemeColorEnabled() {
-        const stored = localStorage.getItem('rdsActivity_useThemeColor');
-        if (stored === null) return true; 
-    return stored === 'true';
-    }
-
-    // Add toggle checkbox to the Settings panel
     function addSettingsCheckbox() {
-        const checkboxes = document.querySelectorAll('.modal-panel-content .form-group');
-        if (!checkboxes.length) return;
+        const groups = document.querySelectorAll('.modal-panel-content .form-group');
+        if (!groups.length) return;
         if (document.getElementById('rdsActivity-theme-color')) return;
 
         const div = document.createElement('div');
@@ -74,19 +68,18 @@
                 <span class="text-smaller text-uppercase text-bold color-4 p-10">Sync Chart Colors</span>
             </div>
         `;
-        checkboxes[checkboxes.length - 1].insertAdjacentElement('afterend', div);
+        groups[groups.length - 1].insertAdjacentElement('afterend', div);
 
         const checkbox = document.getElementById('rdsActivity-theme-color');
         checkbox.checked = isThemeColorEnabled();
         checkbox.addEventListener('change', function () {
-            localStorage.setItem('rdsActivity_useThemeColor', this.checked);
+            try { localStorage.setItem(STORAGE_KEY, this.checked); } catch (e) {}
             if (_applyThemeColors) _applyThemeColors();
         });
     }
 
     let _applyThemeColors = null;
 
-    // Observe settings modal opening
     const modalObserver = new MutationObserver(() => {
         if (document.querySelector('.modal-panel-content .form-group')) {
             addSettingsCheckbox();
@@ -105,39 +98,33 @@
         }
     }
 
-    // Inject RDS icons next to stereo indicators
     function injectRdsIndicators() {
         document.querySelectorAll('.stereo-container').forEach((container) => {
-            if (container.querySelector('.rds-indicator')) return;
+            const prev = container.previousElementSibling;
+            if (prev && prev.classList.contains('rds-indicator')) return;
             const rdsSpan = document.createElement('span');
-            rdsSpan.className = 'rds-indicator';
+            rdsSpan.className = 'rds-indicator opacity-half';
             rdsSpan.textContent = 'RDS';
-            rdsSpan.classList.add('opacity-half');
             rdsSpan.style.cssText = [
                 'font-size: 21px',
                 'font-weight: bold',
                 'letter-spacing: 0.5px',
                 'vertical-align: middle',
                 'user-select: none',
-				'margin-left: 6px;',
+                'margin-left: 6px',
             ].join(';');
             container.insertAdjacentElement('beforebegin', rdsSpan);
         });
     }
 
-    // Update RDS icons based on parsedData.rdsActive
     function updateRdsIndicators() {
-        const active = typeof parsedData !== 'undefined' && parsedData.rdsActive === true;
+        injectRdsIndicators();
+        const active = typeof parsedData !== 'undefined' && parsedData && parsedData.rdsActive === true;
         document.querySelectorAll('.rds-indicator').forEach((el) => {
-            if (active) {
-                el.classList.remove('opacity-half');
-            } else {
-                el.classList.add('opacity-half');
-            }
+            el.classList.toggle('opacity-half', !active);
         });
     }
 
-    // Inject when DOM is ready
     if (SHOW_RDS_ICON) {
         if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', injectRdsIndicators);
@@ -148,132 +135,103 @@
     }
 
     waitForChart((chart) => {
-        // Get colors from the theme (or defaults)
         const themeColors = getThemeColors();
 
-        // Update colors when the theme changes or settings toggle changes
+        const ds0 = chart.data.datasets[0];
+        ds0.order = 3;
+        ds0.pointHoverRadius = 0; // no black dot under the cursor on the outline
+
+        function makeFillDataset(label, color, order) {
+            return {
+                label: label,
+                borderColor: 'rgba(0,0,0,0)',
+                borderWidth: 0,
+                fill: { target: 'start', above: color },
+                backgroundColor: 'rgba(0,0,0,0)',
+                tension: 0.6,
+                pointRadius: 0,
+                pointHoverRadius: 0,
+                spanGaps: false,
+                order: order,
+                data: []
+            };
+        }
+
+        function findOrAdd(label, color, order) {
+            let ds = chart.data.datasets.find(d => d.label === label);
+            if (!ds) {
+                ds = makeFillDataset(label, color, order);
+                chart.data.datasets.push(ds);
+            }
+            return ds;
+        }
+
+        const dsStereo = SHOW_STEREO_FILL ? findOrAdd(LABEL_STEREO, themeColors.stereo, 2) : null;
+        const dsRds    = findOrAdd(LABEL_RDS, themeColors.rds, SHOW_STEREO_FILL ? 1 : 2);
+
         function applyThemeColorsGlobal() {
             const tc = getThemeColors();
-            if (chart.data.datasets[1]) chart.data.datasets[1].fill.above = tc.stereo;
-            const rdsIdx = SHOW_STEREO_FILL ? 2 : 1;
-            if (chart.data.datasets[rdsIdx]) chart.data.datasets[rdsIdx].fill.above = tc.rds;
+            if (dsStereo) dsStereo.fill.above = tc.stereo;
+            dsRds.fill.above = tc.rds;
             chart.update('none');
         }
-
         _applyThemeColors = applyThemeColorsGlobal;
 
-        // Observe --color-main-bright changes (theme change)
-        if (isThemeColorEnabled()) {
-            const observer = new MutationObserver(() => applyThemeColorsGlobal());
-            observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
-        }
-
-        // Dataset 1 — Stereo (under RDS)
-        if (SHOW_STEREO_FILL && chart.data.datasets.length < 2) {
-            chart.data.datasets.push({
-                label: 'Signal Stereo',
-                borderColor: 'rgba(0,0,0,0)',
-                borderWidth: 0,
-                fill: { target: 'start', above: themeColors.stereo },
-                backgroundColor: 'rgba(0,0,0,0)',
-                tension: 0.6,
-                pointRadius: 0,
-                spanGaps: false,
-                order: 2,
-                data: []
-            });
-        }
-
-        // Dataset 2 — RDS (above Stereo or directly after ds0)
-        const rdsDatasetIndex = SHOW_STEREO_FILL ? 3 : 2;
-        if (chart.data.datasets.length < rdsDatasetIndex) {
-            chart.data.datasets.push({
-                label: 'Signal RDS',
-                borderColor: 'rgba(0,0,0,0)',
-                borderWidth: 0,
-                fill: { target: 'start', above: themeColors.rds },
-                backgroundColor: 'rgba(0,0,0,0)',
-                tension: 0.6,
-                pointRadius: 0,
-                spanGaps: false,
-                order: SHOW_STEREO_FILL ? 1 : 2,
-                data: []
-            });
-        }
-
-        // ds0 (mono)
-        chart.data.datasets[0].order = 3;
+        // Registered always: the toggle can be switched on later without a reload
+        new MutationObserver(() => {
+            if (isThemeColorEnabled()) applyThemeColorsGlobal();
+        }).observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-theme'] });
 
         const realtime = chart.config.options.scales.x.realtime;
         const origOnRefresh = realtime.onRefresh;
 
-        // Calculate the correct dataset size limit from chart config
         const MAX_POINTS = FIX_MAX_POINTS
-            ? Math.ceil(realtime.duration / (1000 / realtime.frameRate))
+            ? Math.max(400, Math.ceil(realtime.duration / (1000 / realtime.frameRate)))
             : 400;
 
-        // Snapshot of ds0 before origOnRefresh runs — used to undo main.js's premature shift
-        let snapshotBeforeRefresh = null;
-
-        // Local buffer — replaces the moving average from main.js
         const rawBuffer = [];
+        let lastFreq = null;
 
         realtime.onRefresh = (c) => {
-            // main.js does: push → shift if length > 400.
-            // If ds0 has between 401 and MAX_POINTS elements, main.js will shift
-            // one point off the front prematurely. We snapshot the oldest point
-            // so we can put it back after origOnRefresh.
-            const ds0pre = FIX_MAX_POINTS ? c.data.datasets[0]?.data : null;
-            const shouldUndo = ds0pre && ds0pre.length >= 400 && ds0pre.length < MAX_POINTS;
-            const savedOldest = shouldUndo ? ds0pre[0] : null;
-            // ─────────────────────────────────────────────────────────────────
+            const data0 = c.data.datasets[0].data;
+            const prevLast = data0[data0.length - 1];
+            const savedOldest = (FIX_MAX_POINTS && data0.length >= 400 && data0.length < MAX_POINTS)
+                ? data0[0] : null;
 
             origOnRefresh(c);
 
-            if (savedOldest !== null) {
-                const ds0post = c.data.datasets[0]?.data;
-                if (ds0post) ds0post.unshift(savedOldest);
-            }
-            // ─────────────────────────────────────────────────────────────────
+            // main.js returned early (mobile in background, no signal yet) — add nothing
+            const lastPt = data0[data0.length - 1];
+            if (!lastPt || lastPt === prevLast) return;
 
-            // ── Signal averaging ──────────────────────────────────────────────
-            if (BUFFER_SIZE !== null && typeof parsedData !== 'undefined' && parsedData?.sig !== undefined) {
-                rawBuffer.push(parsedData.sig);
-                if (rawBuffer.length > BUFFER_SIZE) rawBuffer.shift();
-
-                const value = rawBuffer.reduce((sum, v) => sum + v, 0) / rawBuffer.length;
-                const ds0 = c.data.datasets[0].data;
-                if (ds0.length > 0) {
-                    ds0[ds0.length - 1] = { x: ds0[ds0.length - 1].x, y: value };
-                }
-            }
-            // ─────────────────────────────────────────────────────────────────
-
-            const ds0  = c.data.datasets[0]?.data;
-            const dsSt = SHOW_STEREO_FILL ? c.data.datasets[1]?.data : null;
-            const dsRds = SHOW_STEREO_FILL ? c.data.datasets[2]?.data : c.data.datasets[1]?.data;
-            if (!ds0 || !dsRds) return;
+            // Undo main.js's shift at 400 points
+            if (savedOldest !== null && data0[0] !== savedOldest) data0.unshift(savedOldest);
+            while (data0.length > MAX_POINTS) data0.shift();
 
             const pd = typeof parsedData !== 'undefined' ? parsedData : null;
-            const rdsOn = pd && pd.rdsActive === true;
-            // stereo status from the same frame as the chart — no delay relative to stereoActive from server
-            const stereoOn = pd && pd.st === true;
 
-            const lastPt = ds0[ds0.length - 1];
-            if (!lastPt) return;
-
-            // Stereo + RDS simultaneously: both layers must have the same y value to avoid
-            // vertical "gaps" between fills (e.g., mono + RDS previously left a null on stereo).
-            if (SHOW_STEREO_FILL && dsSt) {
-                const yStereoBand = (stereoOn || rdsOn) ? lastPt.y : null;
-                dsSt.push({ x: lastPt.x, y: yStereoBand });
-                if (dsSt.length > MAX_POINTS) dsSt.shift();
+            if (pd && pd.freq !== lastFreq) {
+                lastFreq = pd.freq;
+                rawBuffer.length = 0;
             }
 
-            if (dsRds) {
-                dsRds.push({ x: lastPt.x, y: rdsOn ? lastPt.y : null });
-                if (dsRds.length > MAX_POINTS) dsRds.shift();
+            if (AVG_SIZE !== null && pd && typeof pd.sig === 'number') {
+                rawBuffer.push(pd.sig);
+                while (rawBuffer.length > AVG_SIZE) rawBuffer.shift();
+                lastPt.y = rawBuffer.reduce((sum, v) => sum + v, 0) / rawBuffer.length;
             }
+
+            const rdsOn    = !!pd && pd.rdsActive === true;
+            const stereoOn = !!pd && pd.st === true;
+
+            // Stereo band also under RDS, so the two fills don't leave gaps
+            if (dsStereo) {
+                dsStereo.data.push({ x: lastPt.x, y: (stereoOn || rdsOn) ? lastPt.y : null });
+                while (dsStereo.data.length > MAX_POINTS) dsStereo.data.shift();
+            }
+
+            dsRds.data.push({ x: lastPt.x, y: rdsOn ? lastPt.y : null });
+            while (dsRds.data.length > MAX_POINTS) dsRds.data.shift();
         };
 
         chart.update('none');

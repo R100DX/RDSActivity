@@ -1,8 +1,8 @@
 var pluginConfig = {
     name: 'RDS Activity',
-    version: '1.3',
+    version: '1.3.1',
     author: 'R100DX',
-    frontEndPath: 'RdsActivity/frontend.js'
+    frontEndPath: 'RDSActivity/frontend.js'
 }
 
 module.exports = { pluginConfig }

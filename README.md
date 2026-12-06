@@ -15,41 +15,50 @@ A plugin for [FM-DX Webserver](https://github.com/NoobishSVK/fm-dx-webserver) th
 
 This makes it immediately clear from the signal chart when a station is transmitting RDS and stereo, without having to look at separate indicators.
 
-### Configuration options
+## Configuration options
 
-At the top of `RdsActivity/frontend.js` there are five options:
+At the top of `RDSActivity/frontend.js` there are five options:
 
 ```javascript
 const SHOW_RDS_ICON    = true;   // RDS icon next to stereo indicator (true/false)
 const SHOW_STEREO_FILL = true;   // stereo fill on the chart (true/false)
-const USE_THEME_COLOR  = true;   // match chart colors to the webserver theme (true/false)
+const USE_THEME_COLOR  = true;   // default for Sync Chart Colors, until changed in Settings (true/false)
 const BUFFER_SIZE = 1;           // Number of samples used to average the signal value on the chart.
                                  // 1 = raw (no averaging), higher values produce a smoother line.
                                  // null = disabled (use default averaging from main.js).
 const FIX_MAX_POINTS = true;     // Prevents flickering on the left edge of the signal chart.
-                                 // true  = auto-calculate from chart config (recommended).
+                                 // true  = keep more points than the default limit (recommended).
                                  // false = keep the original hardcoded limit of 400.
 ```
 
-**`USE_THEME_COLOR`** - when enabled, the RDS and stereo fill colors automatically follow the active webserver theme. When disabled, the colors defined below are used instead:
+**`USE_THEME_COLOR`** - sets whether Sync Chart Colors is on by default. Once you switch it in Settings, your choice is remembered in the browser. With Sync Chart Colors off, these colors are used:
 
 ```javascript
-const COLOR_STEREO_FILL = 'rgba(0, 130, 70, 0.35)';
-const COLOR_RDS_FILL    = 'rgba(0, 210, 120, 0.30)';
+const COLOR_STEREO_FILL_DEFAULT = 'rgba(0, 130, 70, 0.35)';
+const COLOR_RDS_FILL_DEFAULT    = 'rgba(0, 210, 120, 0.30)';
 ```
-### Requirements
+## Changelog
+
+**1.3.1**
+- Fixed the RDS and stereo fill getting out of line with the signal line in some cases
+- Sync Chart Colors now reacts to theme changes even if it was turned on after the page loaded
+- The signal smoothing is reset after changing the frequency
+- Removed the black dot that appeared on the signal line under the mouse cursor
+- The plugin no longer stops working when the browser blocks site data (e.g. private mode)
+- The RDS icon is also added to stereo indicators that appear later
+
+## Requirements
 
 - [FM-DX Webserver](https://github.com/NoobishSVK/fm-dx-webserver) v1.4 or later
 
-  
-### Installation
+## Installation
 
 1. Copy the files into your FM-DX Webserver `plugins/` directory:
 
 ```
 plugins/
-├── RdsActivity.js
-└── RdsActivity/
+├── RDSActivity.js
+└── RDSActivity/
     ├── frontend.js
     └── frontend_server.js
 ```
